@@ -10,3 +10,4 @@ tcp/Data/Logs/BuildLogStyleSheet.css
 tcp/Resources/en.lproj/syntaxEN.json
 tcp/userPreferences.*
 tcp/Data/
+.DS_Store
