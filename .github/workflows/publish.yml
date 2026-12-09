@@ -70,6 +70,17 @@ jobs:
         run: tests/run.sh "${{ steps.get.outputs.tool4d_executable_path }}"
         shell: bash
 
+      - name: setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: install Pillow
+        run: python -m pip install pillow
+
+      - name: generate component icons
+        run: python scripts/generate_icons.py
+
       - name: build
         id: build
         uses: miyako/4D/.github/actions/build-component@v1
@@ -153,6 +164,17 @@ jobs:
       - name: compile and test
         run: tests/run.sh "${{ steps.get.outputs.tool4d_executable_path }}"
         shell: bash
+
+      - name: setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: install Pillow
+        run: python -m pip install pillow
+
+      - name: generate component icons
+        run: python scripts/generate_icons.py
 
       - name: build
         id: build
