@@ -75,9 +75,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: install Pillow
-        run: python -m pip install pillow
-
       - name: generate component icons
         run: python scripts/generate_icons.py
 
@@ -169,9 +166,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: install Pillow
-        run: python -m pip install pillow
 
       - name: generate component icons
         run: python scripts/generate_icons.py
