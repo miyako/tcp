@@ -1,4 +1,4 @@
-name: Windows signing (committed binaries)
+name: Windows signing canary
 
 on:
   workflow_dispatch:
@@ -6,12 +6,19 @@ on:
 permissions: {}
 
 concurrency:
-  group: windows-signing-${{ github.ref }}
+  group: tcp-windows-signing-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  stage:
-    runs-on: ubuntu-latest
+
+  build:
+    name: Upload unsigned Windows executable
+    if: >-
+      github.repository == 'miyako/tcp' &&
+      github.repository_id == '1115067945' &&
+      github.repository_owner_id == '1725068' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -22,116 +29,194 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Stage exact policy PE files
-        run: |
-          set -euo pipefail
-          mkdir -p unsigned
-          cp -- "tcp/Resources/bin/Windows/procs.exe" "unsigned/procs.exe"
-      - name: Upload unsigned PE files
+
+      #the bundled procs.exe is committed prebuilt and unsigned (see README "Build procs")
+      - name: Upload the raw unsigned executable
         id: unsigned
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
-          path: unsigned
+          path: tcp/Resources/bin/Windows/procs.exe
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
 
   sign:
-    needs: stage
+    name: Sign through the central service
+    needs: build
+    if: >-
+      github.repository == 'miyako/tcp' &&
+      github.repository_id == '1115067945' &&
+      github.repository_owner_id == '1725068' &&
+      github.ref == 'refs/heads/main'
     permissions:
       contents: read
       actions: read
       id-token: write
-    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@64b109de5473650452815bffe045dc2006abfaf4
+    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@0d3700e22b0b6a9c04288d9ae9e19cfabc6f3fbf
     with:
-      unsigned-artifact-id: ${{ needs.stage.outputs.artifact-id }}
-      unsigned-artifact-digest: ${{ needs.stage.outputs.artifact-digest }}
+      unsigned-artifact-id: ${{ needs.build.outputs.artifact-id }}
+      unsigned-artifact-digest: ${{ needs.build.outputs.artifact-digest }}
 
-  apply:
-    needs: [stage, sign]
+  verify:
+    name: Verify signed artifact and evidence
+    needs: [build, sign]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
       actions: read
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      SIGN_MAP: '[{"member": "tcp.4dbase/Resources/bin/Windows/procs.exe", "rel": "procs.exe", "basename": "procs.exe", "source": "tcp/Resources/bin/Windows/procs.exe"}]'
-      UNSIGNED_ARTIFACT_ID: ${{ needs.stage.outputs.artifact-id }}
-      UNSIGNED_ARTIFACT_DIGEST: ${{ needs.stage.outputs.artifact-digest }}
+      SIGNED_ARTIFACT_ID: ${{ needs.sign.outputs.signed-artifact-id }}
+      SIGNED_ARTIFACT_DIGEST: ${{ needs.sign.outputs.signed-artifact-digest }}
+      UNSIGNED_ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+      UNSIGNED_ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact-digest }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          artifact-ids: ${{ needs.sign.outputs.signed-artifact-id }}
-          path: ${{ runner.temp }}/signed-artifact
-          merge-multiple: true
-      - name: Verify evidence and write signed binaries
+      - name: Check signed artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, shutil
+          import json
+          import os
+          import re
+          import urllib.request
+
+          def digest(value):
+              match = re.fullmatch(r"(?:sha256:)?([0-9a-fA-F]{64})", value or "")
+              if match is None:
+                  raise SystemExit("Artifact digest is missing or invalid")
+              return match.group(1).lower()
+
+          artifact_id = os.environ["SIGNED_ARTIFACT_ID"]
+          if not re.fullmatch(r"[1-9][0-9]*", artifact_id):
+              raise SystemExit("Signed artifact ID is missing or invalid")
+
+          url = (
+              f'{os.environ["GITHUB_API_URL"]}/repos/'
+              f'{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts/{artifact_id}'
+          )
+          request = urllib.request.Request(
+              url,
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f'Bearer {os.environ["GH_TOKEN"]}',
+              },
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              artifact = json.load(response)
+
+          expected_name = (
+              f'windows-signed-{os.environ["GITHUB_RUN_ID"]}-'
+              f'{os.environ["GITHUB_RUN_ATTEMPT"]}'
+          )
+          workflow_run = artifact.get("workflow_run") or {}
+          if (
+              str(artifact.get("id")) != artifact_id
+              or artifact.get("expired")
+              or artifact.get("name") != expected_name
+              or digest(artifact.get("digest")) != digest(os.environ["SIGNED_ARTIFACT_DIGEST"])
+              or str(workflow_run.get("id")) != os.environ["GITHUB_RUN_ID"]
+              or workflow_run.get("head_sha") != os.environ["GITHUB_SHA"]
+          ):
+              raise SystemExit("Signed artifact metadata does not match this workflow run/output")
+          PY
+
+      - name: Download the exact signed artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.signed-artifact-id }}
+          path: signed-artifact
+          merge-multiple: true
+
+      - name: Verify artifact layout, evidence, and file hashes
+        env:
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+          CENTRAL_WORKFLOW_REF: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@0d3700e22b0b6a9c04288d9ae9e19cfabc6f3fbf
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
           from pathlib import Path
 
-          root = Path(os.environ["RUNNER_TEMP"]) / "signed-artifact"
+          root = Path("signed-artifact")
+          expected_paths = {
+              "evidence.json",
+              "original/procs.exe",
+              "signed/procs.exe",
+          }
+          actual_paths = {
+              path.relative_to(root).as_posix()
+              for path in root.rglob("*")
+              if path.is_file()
+          }
+          if actual_paths != expected_paths:
+              raise SystemExit(f"Unexpected signed artifact layout: {sorted(actual_paths)}")
+
           evidence = json.loads((root / "evidence.json").read_text(encoding="utf-8"))
           source = evidence.get("source") or {}
-          want = {
-              "repository": "miyako/tcp",
-              "repository_id": "1115067945",
-              "owner_id": "1725068",
-              "ref": "refs/heads/main",
-              "event": "workflow_dispatch",
-              "run_id": os.environ["GITHUB_RUN_ID"],
-              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-              "artifact_id": os.environ["UNSIGNED_ARTIFACT_ID"],
-          }
-          bad = [k for k, v in want.items() if str(source.get(k)) != v]
-          digest = os.environ["UNSIGNED_ARTIFACT_DIGEST"].removeprefix("sha256:")
-          if bad or str(source.get("artifact_sha256", "")).removeprefix("sha256:") != digest:
-              raise SystemExit(f"signing evidence does not match this run: {bad or ['artifact_sha256']}")
-          files = {item.get("path"): item for item in evidence.get("files", [])}
-          mappings = json.loads(os.environ["SIGN_MAP"])
-          expected = {item["basename"] for item in mappings}
-          if set(files) != expected:
-              raise SystemExit(f"evidence files mismatch: {sorted(files)}")
-          for item in mappings:
-              policy = item["basename"]
-              record = files[policy]
-              sig = record.get("signature") or {}
-              if (sig.get("valid") is not True or sig.get("timestamped") is not True
-                      or record.get("original_sha256") == record.get("signed_sha256")):
-                  raise SystemExit(f"{policy} signature evidence is incomplete")
-              signed = root / "signed" / policy
-              original = root / "original" / policy
-              if not signed.is_file() or not original.is_file():
-                  raise SystemExit(f"missing signed payload for {policy}")
-              if hashlib.sha256(signed.read_bytes()).hexdigest() != record["signed_sha256"]:
-                  raise SystemExit(f"{policy} signed hash mismatch")
-              if hashlib.sha256(original.read_bytes()).hexdigest() != record["original_sha256"]:
-                  raise SystemExit(f"{policy} original hash mismatch")
-              target = Path(item["source"])
-              target.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(signed, target)
-              per_file = dict(evidence)
-              per_file["files"] = [record]
-              Path(str(target) + ".signing-evidence.json").write_text(
-                  json.dumps(per_file, indent=2) + "\n", encoding="utf-8")
-          print("Wrote signed binaries and evidence:", ", ".join(sorted(expected)))
+          if (
+              evidence.get("schema_version") != 1
+              or source.get("repository") != "miyako/tcp"
+              or str(source.get("repository_id")) != "1115067945"
+              or str(source.get("owner_id")) != "1725068"
+              or source.get("workflow_ref") != os.environ["CALLER_WORKFLOW_REF"]
+              or source.get("service_workflow_ref") != os.environ["CENTRAL_WORKFLOW_REF"]
+              or source.get("ref") != "refs/heads/main"
+              or source.get("event") != "workflow_dispatch"
+              or source.get("commit") != os.environ["GITHUB_SHA"]
+              or str(source.get("run_id")) != os.environ["GITHUB_RUN_ID"]
+              or str(source.get("run_attempt")) != os.environ["GITHUB_RUN_ATTEMPT"]
+              or str(source.get("artifact_id")) != os.environ["UNSIGNED_ARTIFACT_ID"]
+              or source.get("policy_ref") != "miyako/4d-windows-signing@refs/heads/main"
+              or not re.fullmatch(r"[0-9a-f]{40}", source.get("policy_sha", ""))
+          ):
+              raise SystemExit("Evidence does not identify the approved caller/run/artifact")
+
+          def digest(value):
+              match = re.fullmatch(r"(?:sha256:)?([0-9a-fA-F]{64})", value or "")
+              if match is None:
+                  raise SystemExit("Evidence contains a missing or invalid SHA-256")
+              return match.group(1).lower()
+
+          if digest(source.get("artifact_sha256")) != digest(
+              os.environ["UNSIGNED_ARTIFACT_DIGEST"]
+          ):
+              raise SystemExit("Evidence does not bind the unsigned upload-artifact digest")
+
+          files = evidence.get("files")
+          if not isinstance(files, list) or len(files) != 1:
+              raise SystemExit("Evidence does not contain exactly the approved PE file")
+          item = files[0]
+          if item.get("path") != "procs.exe":
+              raise SystemExit("Evidence names an unexpected executable")
+
+          original = (root / "original/procs.exe").read_bytes()
+          signed = (root / "signed/procs.exe").read_bytes()
+          original_hash = hashlib.sha256(original).hexdigest()
+          signed_hash = hashlib.sha256(signed).hexdigest()
+          signature = item.get("signature") or {}
+          if (
+              digest(item.get("original_sha256")) != original_hash
+              or digest(item.get("signed_sha256")) != signed_hash
+              or original_hash == signed_hash
+              or signature.get("valid") is not True
+              or signature.get("timestamped") is not True
+              or not signature.get("subject")
+              or not signature.get("profile_eku")
+              or not re.fullmatch(r"[0-9a-fA-F]{64}", signature.get("signer_root_sha256", ""))
+              or not re.fullmatch(
+                  r"[0-9a-fA-F]{64}", signature.get("timestamp_root_sha256", "")
+              )
+          ):
+              raise SystemExit("Signed bytes or central signature/timestamp evidence failed verification")
+
+          print(
+              "Verified central signing artifact:",
+              f"original_sha256={original_hash}",
+              f"signed_sha256={signed_hash}",
+              f"signer={signature['subject']}",
+          )
           PY
-      - name: Open signed-binary pull request
-        env:
-          BRANCH: signed-windows-${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "${{ env.BRANCH }}"
-          git add -- "tcp/Resources/bin/Windows/procs.exe" "tcp/Resources/bin/Windows/procs.exe.signing-evidence.json"
-          git diff --cached --quiet && { echo "No signed binary changes."; exit 0; }
-          git commit -m "Sign committed Windows binaries"
-          git push origin "HEAD:${{ env.BRANCH }}"
-          gh pr create --repo "miyako/tcp" --head "${{ env.BRANCH }}" \
-            --title "Sign committed Windows binaries" \
-            --body "Signs the committed Windows PE files through miyako/4d-windows-signing and records per-file Authenticode evidence. Merge before the next publish so tcp.zip ships signed binaries."
