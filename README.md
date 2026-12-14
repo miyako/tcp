@@ -32,9 +32,9 @@ The bundled binaries are [procs](https://github.com/dalance/procs) **v0.14.10**,
 | binary | architectures | signature | SHA-256 |
 |-|-|-|-|
 | `tcp/Resources/bin/MacOS/procs` | x86_64, arm64 | Developer ID, notarized | `63fd037ec34c06e174c42d245d59055e8ba26274da719ba87f1f7e186ef0bc28` |
-| `tcp/Resources/bin/Windows/procs.exe` | x64 | **unsigned** | `7f2b0bc3fc6c19d8c8b35c2c2c474ed6d36b9f1897dbf7469a054b3ce63444ef` |
+| `tcp/Resources/bin/Windows/procs.exe` | x64 | Authenticode (added by CI at release, see below) | `7f2b0bc3fc6c19d8c8b35c2c2c474ed6d36b9f1897dbf7469a054b3ce63444ef` |
 
-The Windows executable is not Authenticode-signed; SmartScreen or antivirus software may flag or block it.
+The committed `procs.exe` is the unsigned upstream build; it is Authenticode-signed by CI when the component is published. The SHA-256 above identifies the unsigned source binary.
 
 macOS:
 
@@ -57,5 +57,13 @@ cargo build --release
 ```
 
 The component passes `--load-config` with `tcp/Resources/procs.toml`, the output of `procs --gen-config` for the bundled version without the `Tty` column, which Windows builds of `procs` reject. Regenerate it the same way, and update the table above, when you update `procs`.
+
+## Windows code signing
+
+The Windows executable is signed at release time through the central service [miyako/4d-windows-signing](https://github.com/miyako/4d-windows-signing) (Azure Trusted Signing, publisher `CN=株式会社フォーディー・ジャパン`), the same pipeline as [miyako/shadow](https://github.com/miyako/shadow):
+
+- `publish.yml` is manual (`workflow_dispatch`) only — the service refuses to sign automatic `push` runs. It uploads the committed `procs.exe`, has it signed, re-validates the returned artifact with [scripts/verify_signed_windows_artifact.py](scripts/verify_signed_windows_artifact.py), then packs the signed binary and its `procs.exe.signing-evidence.json` into the component before the macOS signing/notarization steps.
+- `windows-signing.yml` is a canary that signs the committed exe and verifies the evidence without publishing anything. Run it once after enrolling the repository, before the first signed release.
+- `miyako/tcp` must be enrolled in the central [`policy/signing-policy.json`](https://github.com/miyako/4d-windows-signing/blob/main/policy/signing-policy.json) (allowing `procs.exe` from `windows-signing.yml` and `publish.yml` on `main`, `workflow_dispatch` events only) — dispatch `enroll-component.yml` in `miyako/4d-windows-signing` with `repository: miyako/tcp` to create the enrollment PRs.
 
 The CI tests (`.github/workflows/test.yml`, `tests/run.sh`) compile the component and check it against real listeners on macOS and Windows with the tool4d version in `package.json`.
