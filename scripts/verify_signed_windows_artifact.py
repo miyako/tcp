@@ -60,11 +60,18 @@ def _verify_run(run, expected):
         _fail("GitHub run metadata is malformed")
     caller_workflow_ref = os.environ.get("GITHUB_WORKFLOW_REF", "")
     workflow_path = caller_workflow_ref.split("@", 1)[0]
+    # GitHub's workflow-run "path" omits the "<owner>/<repo>/" prefix.
+    if not workflow_path.startswith(REPOSITORY + "/"):
+        _fail("Current workflow reference is outside the expected repository")
+    workflow_path = workflow_path[len(REPOSITORY) + 1 :]
+    run_path = str(run.get("path") or "")
+    if run_path.startswith(REPOSITORY + "/"):
+        run_path = run_path[len(REPOSITORY) + 1 :]
     if (
         str(run.get("id")) != expected["run_id"]
         or run.get("run_attempt") != int(expected["run_attempt"])
         or run.get("event") != "workflow_dispatch"
-        or run.get("path") != workflow_path
+        or run_path != workflow_path
         or run.get("head_branch") != "main"
         or run.get("head_sha") != expected["head_sha"]
         or str((run.get("repository") or {}).get("id")) != REPOSITORY_ID
