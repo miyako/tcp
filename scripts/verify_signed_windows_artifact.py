@@ -19,7 +19,7 @@ CALLER_WORKFLOW_REFS = (
 )
 CENTRAL_WORKFLOW = (
     "miyako/4d-windows-signing/.github/workflows/sign-windows.yml"
-    "@0d3700e22b0b6a9c04288d9ae9e19cfabc6f3fbf"
+    "@64b109de5473650452815bffe045dc2006abfaf4"
 )
 CENTRAL_POLICY = "miyako/4d-windows-signing@refs/heads/main"
 PUBLISHER_SUBJECT = (
