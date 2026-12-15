@@ -31,7 +31,7 @@ The bundled binaries are [procs](https://github.com/dalance/procs) **v0.14.10**,
 
 | binary | architectures | signature | SHA-256 |
 |-|-|-|-|
-| `tcp/Resources/bin/MacOS/procs` | x86_64, arm64 | Developer ID, notarized | `63fd037ec34c06e174c42d245d59055e8ba26274da719ba87f1f7e186ef0bc28` |
+| `tcp/Resources/bin/macOS/procs` | x86_64, arm64 | Developer ID, notarized | `63fd037ec34c06e174c42d245d59055e8ba26274da719ba87f1f7e186ef0bc28` |
 | `tcp/Resources/bin/Windows/procs.exe` | x64 | Authenticode (added by CI at release, see below) | `7f2b0bc3fc6c19d8c8b35c2c2c474ed6d36b9f1897dbf7469a054b3ce63444ef` |
 
 The committed `procs.exe` is the unsigned upstream build; it is Authenticode-signed by CI when the component is published. The SHA-256 above identifies the unsigned source binary.

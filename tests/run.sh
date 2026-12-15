@@ -22,7 +22,7 @@ trap cleanup EXIT
 
 case "$(uname -s)" in
 	Darwin)
-		PROCS=tcp/Resources/bin/MacOS/procs
+		PROCS=tcp/Resources/bin/macOS/procs
 		PROJECT=$PWD/tcp/Project/tcp.4DProject
 		#a listener owned by root: procs can't see it without the netstat fallback
 		if sudo -n true 2>/dev/null; then sudo -n "$PY" tests/listen.py $ROOT_PORT tcp/ci_root.json & ROOT_LISTENER=$!; fi
