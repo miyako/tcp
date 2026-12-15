@@ -167,6 +167,16 @@ jobs:
           dmg_path: ${{ steps.codesign.outputs.dmg_path }}
           zip_path: ${{ steps.codesign.outputs.zip_path }}
 
+      #codesign stores signatures of non-Mach-O files (procs.exe, *.json) in xattrs, which ditto packs as ._ files
+      - name: drop AppleDouble files from the zip
+        run: |
+          zip -q -d "${ZIP_PATH}" '._*' '*/._*' || [ $? -eq 12 ]
+          if unzip -Z1 "${ZIP_PATH}" | grep -E '(^|/)\._'; then echo "AppleDouble files remain" >&2; exit 1; fi
+          unzip -tq "${ZIP_PATH}"
+        shell: bash
+        env:
+          ZIP_PATH: ${{ steps.zip.outputs.zip_path }}
+
       - name: upload assets
         id: upload
         uses: miyako/4D/.github/actions/deployment-release-assets@v1
@@ -279,6 +289,16 @@ jobs:
         with: 
           dmg_path: ${{ steps.codesign.outputs.dmg_path }}
           zip_path: ${{ steps.codesign.outputs.zip_path }}
+
+      #codesign stores signatures of non-Mach-O files (procs.exe, *.json) in xattrs, which ditto packs as ._ files
+      - name: drop AppleDouble files from the zip
+        run: |
+          zip -q -d "${ZIP_PATH}" '._*' '*/._*' || [ $? -eq 12 ]
+          if unzip -Z1 "${ZIP_PATH}" | grep -E '(^|/)\._'; then echo "AppleDouble files remain" >&2; exit 1; fi
+          unzip -tq "${ZIP_PATH}"
+        shell: bash
+        env:
+          ZIP_PATH: ${{ steps.zip.outputs.zip_path }}
 
       - name: upload assets
         id: upload
