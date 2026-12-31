@@ -15,6 +15,7 @@ on:
           - patch
           - minor 
           - major
+          default: patch
           required: true
 
 #the central signing service only signs manual runs from main (see windows-signing.yml)
@@ -83,7 +84,7 @@ jobs:
 
       - name: set version
         id: version
-        uses: miyako/4D/.github/actions/package-set-version@v1
+        uses: miyako/4D/.github/actions/component-version@v1
         with:
           mode: ${{ steps.configure.outputs.mode }}
 
@@ -141,6 +142,10 @@ jobs:
           pack_project: 'true'
           use_standard_zip: 'true'
 
+      - name: convert to new component layout
+        uses: miyako/4D/.github/actions/component-layout@v1
+        with:
+          product_path: ${{ steps.build.outputs.product_path }}
       - name: setup keychain 
         id: keychain
         uses: miyako/4D/.github/actions/deployment-setup-keychain@v1
@@ -206,7 +211,7 @@ jobs:
 
       - name: set version
         id: version
-        uses: miyako/4D/.github/actions/package-set-version@v1
+        uses: miyako/4D/.github/actions/component-version@v1
         with:
           mode: ${{ steps.configure.outputs.mode }}
 
@@ -264,6 +269,10 @@ jobs:
           pack_project: 'true'
           use_standard_zip: 'true'
 
+      - name: convert to new component layout
+        uses: miyako/4D/.github/actions/component-layout@v1
+        with:
+          product_path: ${{ steps.build.outputs.product_path }}
       - name: setup keychain 
         id: keychain
         uses: miyako/4D/.github/actions/deployment-setup-keychain@v1
